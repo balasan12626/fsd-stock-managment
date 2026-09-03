@@ -28,6 +28,11 @@ import CustomerSignup from './pages/customer/CustomerSignup';
 import CheckoutPage from './pages/customer/CheckoutPage';
 import OrderManagement from './pages/OrderManagement';
 import LandingPage from './pages/LandingPage';
+import SellerOrders from './pages/seller/SellerOrders';
+import SellerAnalyticsDashboard from './pages/seller/SellerAnalyticsDashboard';
+import AutomationCenter from './pages/seller/AutomationCenter';
+import SupplierManagement from './pages/seller/SupplierManagement';
+import OrderTracking from './pages/customer/OrderTracking';
 
 function App() {
     return (
@@ -122,7 +127,41 @@ function App() {
                             path="/sell/orders"
                             element={
                                 <ProtectedRoute requiredRole="seller">
-                                    <OrderManagement />
+                                    <SellerOrders />
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/sell/analytics"
+                            element={
+                                <ProtectedRoute requiredRole="seller">
+                                    <SellerAnalyticsDashboard />
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/sell/automation"
+                            element={
+                                <ProtectedRoute requiredRole="seller">
+                                    <AutomationCenter />
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/sell/suppliers"
+                            element={
+                                <ProtectedRoute requiredRole="seller">
+                                    <SupplierManagement />
+                                </ProtectedRoute>
+                            }
+                        />
+
+                        {/* Customer order tracking */}
+                        <Route
+                            path="/orders/:orderId"
+                            element={
+                                <ProtectedRoute requiredRole="customer">
+                                    <OrderTracking />
                                 </ProtectedRoute>
                             }
                         />

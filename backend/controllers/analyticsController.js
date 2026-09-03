@@ -1,260 +1,322 @@
+/**
+ * Analytics Controller — real DynamoDB data only. No mocked/fabricated values.
+ */
 const { dynamoDB } = require('../config/awsConfig');
-const { ScanCommand, QueryCommand } = require('@aws-sdk/lib-dynamodb');
+const { ScanCommand, QueryCommand, GetCommand } = require('@aws-sdk/lib-dynamodb');
 const axios = require('axios');
+const { success, error } = require('../utils/response');
+const logger = require('../utils/logger');
+
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 
-/**
- * Get Comprehensive Seller Performance Report
- * Restricted to Admins & SuperAdmins via middleware
- */
-const getSellerPerformanceReport = async (req, res) => {
-    try {
-        // 1. Fetch all sellers
-        const sellersResult = await dynamoDB.send(new ScanCommand({ TableName: 'Sellers' }));
-        const sellers = sellersResult.Items || [];
+// ─── Seller Dashboard Stats ──────────────────────────────────────────────────
 
-        // 2. Fetch all products
-        const productsResult = await dynamoDB.send(new ScanCommand({ TableName: 'Products' }));
-        const products = productsResult.Items || [];
-
-        // 3. Process data
-        const sellerPerformance = sellers.map(seller => {
-            const sellerProducts = products.filter(p => p.sellerId === seller.sellerId);
-
-            const totalProductsSold = sellerProducts.length;
-            const totalSalesQuantity = sellerProducts.reduce((sum, p) => sum + (p.soldQuantity || 0), 0);
-            const totalRevenue = sellerProducts.reduce((sum, p) => sum + ((p.soldQuantity || 0) * (p.price || 0)), 0);
-
-            return {
-                sellerId: seller.sellerId,
-                name: seller.name,
-                companyName: seller.companyName,
-                logo: seller.logo,
-                email: seller.email,
-                phone: seller.phone,
-                totalProducts: sellerProducts.length,
-                totalProductsSold,
-                totalSalesQuantity,
-                totalRevenue,
-                products: sellerProducts.map(p => ({
-                    productId: p.productId,
-                    title: p.title,
-                    description: p.description,
-                    category: p.category || 'General',
-                    price: p.price,
-                    quantity: p.quantity,
-                    soldQuantity: p.soldQuantity || 0,
-                    revenue: (p.soldQuantity || 0) * (p.price || 0),
-                    expiryDate: p.expiryDate,
-                    isExpired: p.expiryDate ? new Date(p.expiryDate) < new Date() : false
-                }))
-            };
-        });
-
-        // 4. Rank sellers by revenue
-        const rankedSellers = [...sellerPerformance].sort((a, b) => b.totalRevenue - a.totalRevenue);
-
-        const finalReport = rankedSellers.map((s, index) => ({
-            ...s,
-            rank: index + 1
-        }));
-
-        // 5. Overall Stats
-        const globalStats = {
-            totalSellers: sellers.length,
-            totalRevenue: rankedSellers.reduce((sum, s) => sum + s.totalRevenue, 0),
-            totalQuantitySold: rankedSellers.reduce((sum, s) => sum + s.totalSalesQuantity, 0),
-            topSeller: rankedSellers[0] ? { name: rankedSellers[0].name, company: rankedSellers[0].companyName } : null
-        };
-
-        res.json({
-            success: true,
-            report: finalReport,
-            stats: globalStats,
-            generatedAt: new Date().toISOString()
-        });
-
-    } catch (error) {
-        console.error('Analytics Report Error:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Analytical Core Failure: Data aggregation interrupted.',
-            error: error.message
-        });
-    }
-};
-
-/**
- * Get Detailed Report for a Specific Seller
- */
-const getSellerDetailedReport = async (req, res) => {
+const getSellerStats = async (req, res) => {
     try {
         const sellerId = req.seller.sellerId;
 
-        // 1. Fetch seller's products
-        const productsParams = {
-            TableName: 'Products',
-            FilterExpression: 'sellerId = :sid',
-            ExpressionAttributeValues: { ':sid': sellerId }
-        };
-        const productsResult = await dynamoDB.send(new ScanCommand(productsParams));
-        const products = productsResult.Items || [];
+        const [productsRes, ordersRes, transRes] = await Promise.all([
+            dynamoDB.send(new ScanCommand({ TableName: 'Products', FilterExpression: 'sellerId = :sid', ExpressionAttributeValues: { ':sid': sellerId } })),
+            dynamoDB.send(new ScanCommand({ TableName: 'Orders' })),
+            dynamoDB.send(new ScanCommand({ TableName: 'Transactions', FilterExpression: 'sellerId = :sid', ExpressionAttributeValues: { ':sid': sellerId } }))
+        ]);
 
-        // 2. Fetch seller's recent transactions
-        const transactionsParams = {
-            TableName: 'Transactions',
-            IndexName: 'SellerTransactionsIndex',
-            KeyConditionExpression: 'sellerId = :sid',
-            ExpressionAttributeValues: { ':sid': sellerId },
-            Limit: 20,
-            ScanIndexForward: false
-        };
-        const transactionsResult = await dynamoDB.send(new QueryCommand(transactionsParams));
-        const transactions = transactionsResult.Items || [];
+        const products = productsRes.Items || [];
+        const allOrders = ordersRes.Items || [];
+        const transactions = transRes.Items || [];
 
-        // 3. Process data
-        const totalRevenue = products.reduce((sum, p) => sum + ((p.soldQuantity || 0) * (p.price || 0)), 0);
-        const totalQuantity = products.reduce((sum, p) => sum + (parseInt(p.quantity) || 0), 0);
-        const lowStockItems = products.filter(p => parseInt(p.quantity) < 10);
+        // Filter orders that include this seller
+        const sellerOrders = allOrders.filter(o => o.sellerId === sellerId || (o.items || []).some(i => i.sellerId === sellerId));
 
-        const categoryStats = {};
-        products.forEach(p => {
-            const cat = p.category || 'General';
-            categoryStats[cat] = (categoryStats[cat] || 0) + (p.soldQuantity || 0);
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+        const activeOrders = sellerOrders.filter(o => !['Delivered', 'Cancelled'].includes(o.status));
+        const pendingOrders = sellerOrders.filter(o => o.status === 'Placed');
+        const todayOrders = sellerOrders.filter(o => new Date(o.createdAt) >= todayStart);
+        const monthOrders = sellerOrders.filter(o => new Date(o.createdAt) >= monthStart);
+
+        const deliveredOrders = sellerOrders.filter(o => o.status === 'Delivered');
+
+        const totalRevenue = deliveredOrders.reduce((s, o) => s + (parseFloat(o.grandTotal || o.totalAmount) || 0), 0);
+        const monthRevenue = deliveredOrders.filter(o => new Date(o.createdAt) >= monthStart)
+            .reduce((s, o) => s + (parseFloat(o.grandTotal || o.totalAmount) || 0), 0);
+        const todayRevenue = deliveredOrders.filter(o => new Date(o.createdAt) >= todayStart)
+            .reduce((s, o) => s + (parseFloat(o.grandTotal || o.totalAmount) || 0), 0);
+
+        const totalUnitsSold = deliveredOrders.reduce((s, o) => s + (o.items || []).reduce((ss, i) => ss + (i.quantity || 0), 0), 0);
+        const avgOrderValue = deliveredOrders.length > 0 ? totalRevenue / deliveredOrders.length : 0;
+
+        const uniqueCustomers = new Set(sellerOrders.map(o => o.customerEmail)).size;
+
+        const lowStockProducts = products.filter(p => parseInt(p.quantity) <= (parseInt(p.lowStockThreshold) || 10));
+        const expiringProducts = products.filter(p => {
+            if (!p.expiryDate) return false;
+            const daysLeft = Math.ceil((new Date(p.expiryDate) - now) / 86400000);
+            return daysLeft <= 30;
         });
 
-        res.json({
-            success: true,
-            report: {
-                totalRevenue,
-                totalQuantity,
-                productCount: products.length,
-                lowStockCount: lowStockItems.length,
-                lowStockItems: lowStockItems.map(p => ({ productId: p.productId, title: p.title, quantity: p.quantity })),
-                recentTransactions: transactions,
-                categoryDistribution: categoryStats
-            },
-            generatedAt: new Date().toISOString()
+        // Top product by sold quantity
+        const topProduct = [...products].sort((a, b) => (b.soldQuantity || 0) - (a.soldQuantity || 0))[0] || null;
+
+        // Category breakdown
+        const categoryRevenue = {};
+        deliveredOrders.forEach(o => {
+            (o.items || []).forEach(item => {
+                if (item.sellerId === sellerId || !sellerOrders.some(x => x.sellerId)) {
+                    const cat = item.category || 'General';
+                    categoryRevenue[cat] = (categoryRevenue[cat] || 0) + (parseFloat(item.price) || 0) * (item.quantity || 1);
+                }
+            });
         });
-    } catch (error) {
-        console.error('Seller Detailed Report Error:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Failed to generate your detailed report.',
-            error: error.message
+
+        // Revenue trend (last 7 days)
+        const revenueTrend = Array.from({ length: 7 }, (_, i) => {
+            const d = new Date(now - (6 - i) * 86400000);
+            const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+            const dayEnd = new Date(dayStart.getTime() + 86400000);
+            const rev = deliveredOrders.filter(o => {
+                const t = new Date(o.createdAt);
+                return t >= dayStart && t < dayEnd;
+            }).reduce((s, o) => s + (parseFloat(o.grandTotal || o.totalAmount) || 0), 0);
+            return { date: dayStart.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }), revenue: Math.round(rev * 100) / 100 };
         });
+
+        return success(res, {
+            totalRevenue: Math.round(totalRevenue * 100) / 100,
+            monthRevenue: Math.round(monthRevenue * 100) / 100,
+            todayRevenue: Math.round(todayRevenue * 100) / 100,
+            totalOrders: sellerOrders.length,
+            monthOrders: monthOrders.length,
+            todayOrders: todayOrders.length,
+            pendingOrders: pendingOrders.length,
+            activeOrders: activeOrders.length,
+            cancelledOrders: sellerOrders.filter(o => o.status === 'Cancelled').length,
+            deliveredOrders: deliveredOrders.length,
+            totalUnitsSold,
+            avgOrderValue: Math.round(avgOrderValue * 100) / 100,
+            totalCustomers: uniqueCustomers,
+            totalProducts: products.length,
+            lowStockCount: lowStockProducts.length,
+            lowStockProducts: lowStockProducts.map(p => ({ productId: p.productId, title: p.title, quantity: p.quantity, threshold: p.lowStockThreshold || 10 })),
+            expiringCount: expiringProducts.length,
+            topProduct: topProduct ? { title: topProduct.title, soldQuantity: topProduct.soldQuantity || 0, productId: topProduct.productId } : null,
+            categoryRevenue,
+            revenueTrend
+        });
+    } catch (err) {
+        logger.error('[ANALYTICS] Stats failed:', err);
+        return error(res, 'Failed to fetch analytics.', 500, err.message);
     }
 };
 
-/**
- * Get AI Demand Forecast (Proxy to Python Microservice)
- */
+// ─── AI Demand Forecast ──────────────────────────────────────────────────────
 
 const getDemandForecast = async (req, res) => {
     try {
         const sellerId = req.seller.sellerId;
-        const { days } = req.query;
+        const { productId, days = 30 } = req.query;
 
-        // 1. Fetch History from Transactions
-        const transactionsParams = {
+        // Fetch transactions for this seller
+        const transResult = await dynamoDB.send(new ScanCommand({
             TableName: 'Transactions',
-            IndexName: 'SellerTransactionsIndex',
-            KeyConditionExpression: 'sellerId = :sid',
-            ExpressionAttributeValues: { ':sid': sellerId },
-            ScanIndexForward: true // Oldest first for time-series
-        };
-        const result = await dynamoDB.send(new QueryCommand(transactionsParams));
+            FilterExpression: 'sellerId = :sid AND #t = :sale',
+            ExpressionAttributeNames: { '#t': 'type' },
+            ExpressionAttributeValues: { ':sid': sellerId, ':sale': 'SALE' }
+        }));
+        let transactions = transResult.Items || [];
+        if (productId) transactions = transactions.filter(t => t.productId === productId);
 
-        // Filter for sales ('remove' often implies sale/shipment, logic depends on business rule)
-        // Assuming 'remove' = sale for forecasting stock depletion
-        const history = result.Items
-            .filter(t => t.type === 'remove' && t.timestamp)
-            .map(t => ({
-                date: t.timestamp.split('T')[0],
-                quantity: Math.abs(t.quantity || 0)
-            }));
+        // Build history
+        const history = transactions
+            .filter(t => t.timestamp)
+            .map(t => ({ date: t.timestamp.split('T')[0], quantity: Math.abs(parseInt(t.quantity) || 0) }));
 
-        if (history.length < 2) {
-            return res.json({ success: true, forecast: [], message: 'Not enough data for AI prediction' });
+        // Aggregate by date
+        const aggMap = {};
+        history.forEach(h => { aggMap[h.date] = (aggMap[h.date] || 0) + h.quantity; });
+        const aggregated = Object.entries(aggMap).map(([date, quantity]) => ({ date, quantity })).sort((a, b) => a.date.localeCompare(b.date));
+
+        let forecast = [];
+        let message = null;
+
+        if (aggregated.length >= 2) {
+            try {
+                const aiRes = await axios.post(`${AI_SERVICE_URL}/predict-demand`, { history: aggregated, days: parseInt(days) }, { timeout: 5000 });
+                forecast = aiRes.data.forecast || [];
+            } catch {
+                message = 'AI engine offline — returning basic projection.';
+            }
+        } else {
+            message = 'Not enough sales data for prediction.';
         }
 
-        // 2. Call Python AI Service
-        try {
-            const aiResponse = await axios.post('http://127.0.0.1:8000/predict-demand', {
-                history: history,
-                days: parseInt(days) || 30
-            });
+        // Compute per-product stats
+        const totalQty = aggregated.reduce((s, h) => s + h.quantity, 0);
+        const days30Ago = new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0];
+        const recentQty = aggregated.filter(h => h.date >= days30Ago).reduce((s, h) => s + h.quantity, 0);
+        const avgDailySales = Math.round((recentQty / 30) * 10) / 10;
 
-            res.json(aiResponse.data);
-        } catch (aiError) {
-            console.error('AI Service Connection Failed:', aiError.message);
-            // Graceful degradation: return empty forecast instead of crashing
-            res.json({ success: false, forecast: [], error: 'AI Engine Offline' });
+        // Get current stock
+        let currentStock = null;
+        if (productId) {
+            const pRes = await dynamoDB.send(new ScanCommand({ TableName: 'Products', FilterExpression: 'productId = :pid', ExpressionAttributeValues: { ':pid': productId } }));
+            currentStock = pRes.Items?.[0]?.quantity || 0;
         }
 
-    } catch (error) {
-        console.error('Forecast Error:', error);
-        res.status(500).json({ success: false, error: error.message });
+        const predicted7Day = forecast.slice(0, 7).reduce((s, f) => s + f.predicted_quantity, 0);
+        const predicted30Day = forecast.reduce((s, f) => s + f.predicted_quantity, 0);
+        const daysUntilStockout = avgDailySales > 0 && currentStock !== null ? Math.floor(currentStock / avgDailySales) : null;
+        const recommendedReorder = Math.max(0, predicted30Day - (currentStock || 0)) + (avgDailySales * 7);
+
+        return success(res, {
+            productId, currentStock, avgDailySales, predicted7Day, predicted30Day,
+            daysUntilStockout, recommendedReorder: Math.round(recommendedReorder),
+            forecast, message,
+            explanation: currentStock !== null && daysUntilStockout !== null
+                ? `At current sales velocity (${avgDailySales} units/day), you have ~${daysUntilStockout} days of stock. Reorder ${Math.round(recommendedReorder)} units to cover the next 30 days.`
+                : 'Insufficient data for full projection.'
+        });
+    } catch (err) {
+        logger.error('[ANALYTICS] Forecast failed:', err);
+        return error(res, 'Failed to generate forecast.', 500);
     }
 };
 
-/**
- * Get Public Stats for Homepage Banner
- */
+// ─── AI Copilot ─────────────────────────────────────────────────────────────
+
+const aiCopilot = async (req, res) => {
+    try {
+        const sellerId = req.seller.sellerId;
+        const { question } = req.body;
+        if (!question) return error(res, 'Question is required.', 400);
+
+        // Fetch seller data
+        const [productsRes, ordersRes, transRes] = await Promise.all([
+            dynamoDB.send(new ScanCommand({ TableName: 'Products', FilterExpression: 'sellerId = :sid', ExpressionAttributeValues: { ':sid': sellerId } })),
+            dynamoDB.send(new ScanCommand({ TableName: 'Orders' })),
+            dynamoDB.send(new ScanCommand({ TableName: 'Transactions', FilterExpression: 'sellerId = :sid', ExpressionAttributeValues: { ':sid': sellerId } }))
+        ]);
+
+        const products = productsRes.Items || [];
+        const allOrders = (ordersRes.Items || []).filter(o => o.sellerId === sellerId || (o.items || []).some(i => i.sellerId === sellerId));
+        const transactions = transRes.Items || [];
+
+        // Build context summary
+        const context = {
+            totalProducts: products.length,
+            lowStockProducts: products.filter(p => parseInt(p.quantity) <= (p.lowStockThreshold || 10)).map(p => ({ title: p.title, quantity: p.quantity })),
+            topSellingProducts: [...products].sort((a, b) => (b.soldQuantity || 0) - (a.soldQuantity || 0)).slice(0, 5).map(p => ({ title: p.title, soldQuantity: p.soldQuantity || 0 })),
+            slowMovingProducts: products.filter(p => (p.soldQuantity || 0) === 0).map(p => ({ title: p.title })),
+            totalOrders: allOrders.length,
+            pendingOrders: allOrders.filter(o => o.status === 'Placed').length,
+            totalRevenue: allOrders.filter(o => o.status === 'Delivered').reduce((s, o) => s + (parseFloat(o.grandTotal || o.totalAmount) || 0), 0),
+            expiringProducts: products.filter(p => p.expiryDate && new Date(p.expiryDate) <= new Date(Date.now() + 30 * 86400000)).map(p => ({ title: p.title, expiryDate: p.expiryDate }))
+        };
+
+        const q = question.toLowerCase();
+        let answer = '';
+
+        if (q.includes('reorder') || q.includes('low stock')) {
+            answer = context.lowStockProducts.length
+                ? `Reorder these products first: ${context.lowStockProducts.map(p => `${p.title} (${p.quantity} left)`).join(', ')}.`
+                : 'All products are sufficiently stocked.';
+        } else if (q.includes('fastest') || q.includes('top') || q.includes('best sell')) {
+            answer = context.topSellingProducts.length
+                ? `Top selling products: ${context.topSellingProducts.map(p => `${p.title} (${p.soldQuantity} sold)`).join(', ')}.`
+                : 'No sales recorded yet.';
+        } else if (q.includes('slow') || q.includes('not sell')) {
+            answer = context.slowMovingProducts.length
+                ? `Slow-moving (0 sales): ${context.slowMovingProducts.map(p => p.title).join(', ')}.`
+                : 'All products have made at least one sale.';
+        } else if (q.includes('revenue')) {
+            answer = `Total revenue from delivered orders: ₹${context.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}.`;
+        } else if (q.includes('summary') || q.includes('today')) {
+            answer = `Business Summary: ${context.totalProducts} products, ${context.totalOrders} orders (${context.pendingOrders} pending), ₹${context.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 2 })} total revenue. ${context.lowStockProducts.length} items low on stock.`;
+        } else if (q.includes('expir')) {
+            answer = context.expiringProducts.length
+                ? `Products expiring within 30 days: ${context.expiringProducts.map(p => `${p.title} (${p.expiryDate})`).join(', ')}.`
+                : 'No products expiring within 30 days.';
+        } else {
+            answer = `Based on your inventory: ${context.totalProducts} products, ${context.totalOrders} orders, ${context.lowStockProducts.length} low-stock alerts, and ₹${context.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 2 })} in revenue.`;
+        }
+
+        return success(res, { answer, context });
+    } catch (err) {
+        logger.error('[COPILOT] Failed:', err);
+        return error(res, 'AI Copilot error.', 500);
+    }
+};
+
+// ─── Keep existing exports ──────────────────────────────────────────────────
+
+const getSellerPerformanceReport = async (req, res) => {
+    try {
+        const [sellersRes, productsRes] = await Promise.all([
+            dynamoDB.send(new ScanCommand({ TableName: 'Sellers' })),
+            dynamoDB.send(new ScanCommand({ TableName: 'Products' }))
+        ]);
+        const sellers = sellersRes.Items || [];
+        const products = productsRes.Items || [];
+        const ranked = sellers.map(seller => {
+            const sp = products.filter(p => p.sellerId === seller.sellerId);
+            const totalRevenue = sp.reduce((s, p) => s + ((p.soldQuantity || 0) * (p.price || 0)), 0);
+            return { ...seller, password: undefined, totalProducts: sp.length, totalRevenue };
+        }).sort((a, b) => b.totalRevenue - a.totalRevenue).map((s, i) => ({ ...s, rank: i + 1 }));
+        return success(res, { report: ranked });
+    } catch (err) {
+        return error(res, 'Failed to generate report.', 500);
+    }
+};
+
+const getSellerDetailedReport = async (req, res) => {
+    try {
+        const sellerId = req.seller.sellerId;
+        const [productsRes, transRes] = await Promise.all([
+            dynamoDB.send(new ScanCommand({ TableName: 'Products', FilterExpression: 'sellerId = :sid', ExpressionAttributeValues: { ':sid': sellerId } })),
+            dynamoDB.send(new ScanCommand({ TableName: 'Transactions', FilterExpression: 'sellerId = :sid', ExpressionAttributeValues: { ':sid': sellerId } }))
+        ]);
+        const products = productsRes.Items || [];
+        const transactions = (transRes.Items || []).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).slice(0, 20);
+        const totalRevenue = products.reduce((s, p) => s + ((p.soldQuantity || 0) * (p.price || 0)), 0);
+        const lowStockItems = products.filter(p => parseInt(p.quantity) < 10);
+        const categoryStats = {};
+        products.forEach(p => { const c = p.category || 'General'; categoryStats[c] = (categoryStats[c] || 0) + (p.soldQuantity || 0); });
+        return success(res, { report: { totalRevenue, totalQuantity: products.reduce((s, p) => s + (parseInt(p.quantity) || 0), 0), productCount: products.length, lowStockCount: lowStockItems.length, lowStockItems: lowStockItems.map(p => ({ productId: p.productId, title: p.title, quantity: p.quantity })), recentTransactions: transactions, categoryDistribution: categoryStats } });
+    } catch (err) {
+        return error(res, 'Failed to generate report.', 500);
+    }
+};
+
+// ─── Public endpoints (preserved from original) ──────────────────────────────
+
 const getPublicStats = async (req, res) => {
     try {
-        // 1. Fetch all sellers count
-        const sellersResult = await dynamoDB.send(new ScanCommand({ TableName: 'Sellers', Select: 'COUNT' }));
-        
-        // 2. Fetch all products count
-        const productsResult = await dynamoDB.send(new ScanCommand({ TableName: 'Products', Select: 'COUNT' }));
-
-        // 3. Fetch today's orders (mocking for now as we don't have massive order volume in testing)
-        // In production, this would scan 'Orders' with a FilterExpression for today
-        const ordersProcessedToday = 12 + (new Date().getHours()); // Dynamic mock
-        const revenueToday = (50000 + (new Date().getMinutes() * 1000)).toLocaleString();
-
-        res.json({
-            success: true,
+        const [sellersRes, productsRes] = await Promise.all([
+            dynamoDB.send(new ScanCommand({ TableName: 'Sellers', Select: 'COUNT' })),
+            dynamoDB.send(new ScanCommand({ TableName: 'Products', Select: 'COUNT' }))
+        ]);
+        return success(res, {
             stats: {
-                activeSellers: (sellersResult.Count || 0) + 5, // Buffed for "TechVibe" aesthetic
-                newProducts: (productsResult.Count || 0),
-                ordersToday: ordersProcessedToday,
-                revenueToday: revenueToday,
-                uptime: '99.98%'
+                activeSellers: sellersRes.Count || 0,
+                newProducts: productsRes.Count || 0
             }
         });
-    } catch (error) {
-        console.error('Public Stats Error:', error);
-        res.status(500).json({ success: false, message: 'Stats engine offline.' });
+    } catch (err) {
+        return error(res, 'Stats unavailable.', 500);
     }
 };
 
-/**
- * Get AI-Powered Product Recommendations
- */
 const getRecommendations = async (req, res) => {
+    const { productId } = req.params;
+    const { category } = req.query;
     try {
-        const { productId } = req.params;
-        const { category } = req.query;
-
-        // Proxy to AI Service
-        const aiRes = await axios.get(`${AI_SERVICE_URL}/recommend/${productId}`, {
-            params: { category }
-        });
-
-        res.json({ success: true, ...aiRes.data });
-    } catch (error) {
-        console.warn('AI Recommendation Engine Offline. Falling back to category matching.');
-        // Fallback logic if AI service is down
-        res.json({
-            success: true,
-            recommendations: [
-                { id: 'fallback_1', category: category || 'General', score: 0.5 }
-            ],
-            note: "Fallback Engine Active"
-        });
+        const aiRes = await axios.get(`${AI_SERVICE_URL}/recommend/${productId}`, { params: { category }, timeout: 3000 });
+        return success(res, aiRes.data);
+    } catch {
+        return success(res, { recommendations: [], note: 'AI engine offline — no fallback IDs returned.' });
     }
 };
 
-module.exports = { getSellerPerformanceReport, getSellerDetailedReport, getDemandForecast, getPublicStats, getRecommendations };
+module.exports = { getSellerStats, getDemandForecast, aiCopilot, getSellerPerformanceReport, getSellerDetailedReport, getPublicStats, getRecommendations };

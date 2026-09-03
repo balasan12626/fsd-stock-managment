@@ -100,6 +100,53 @@ export const publicAPI = {
     getRecommendations: (productId, category) => api.get(`/public/recommend/${productId}`, { params: { category } })
 };
 
+// ── New StockPilot AI APIs ──────────────────────────────────────────────────
+
+export const orderAPI = {
+    create: (data) => api.post('/orders', data),
+    getMyOrders: (params) => api.get('/orders/my', { params }),
+    getById: (orderId) => api.get(`/orders/${orderId}`),
+    getSellerOrders: (params) => api.get('/orders/seller/list', { params }),
+    getAllOrders: (params) => api.get('/orders/admin/all', { params }),
+    updateStatus: (orderId, data) => api.put(`/orders/${orderId}/status`, data),
+    downloadInvoice: (orderId) => api.get(`/orders/${orderId}/invoice`, { responseType: 'blob' })
+};
+
+export const analyticsAPI = {
+    getStats: () => api.get('/analytics/stats'),
+    getForecast: (params) => api.get('/analytics/forecast', { params }),
+    getReport: () => api.get('/analytics/report'),
+    askCopilot: (question) => api.post('/analytics/copilot', { question }),
+    getAdminPerformance: () => api.get('/analytics/admin/seller-performance')
+};
+
+export const notificationAPI = {
+    getAll: () => api.get('/notifications'),
+    markRead: (id) => api.put(`/notifications/${id}/read`),
+    markAllRead: () => api.put('/notifications/read-all')
+};
+
+export const supplierAPI = {
+    getAll: () => api.get('/suppliers'),
+    create: (data) => api.post('/suppliers', data),
+    update: (id, data) => api.put(`/suppliers/${id}`, data),
+    delete: (id) => api.delete(`/suppliers/${id}`),
+    getPurchaseOrders: () => api.get('/suppliers/purchase-orders'),
+    createPurchaseOrder: (data) => api.post('/suppliers/purchase-orders', data),
+    updatePurchaseOrderStatus: (id, data) => api.put(`/suppliers/purchase-orders/${id}/status`, data)
+};
+
+export const automationAPI = {
+    getSettings: () => api.get('/automation'),
+    updateSettings: (settings) => api.put('/automation', { settings })
+};
+
+export const returnsAPI = {
+    create: (data) => api.post('/returns', data),
+    getMyReturns: () => api.get('/returns/my'),
+    getSellerReturns: () => api.get('/returns/seller'),
+    updateStatus: (id, data) => api.put(`/returns/${id}/status`, data)
+};
 
 export default api;
 

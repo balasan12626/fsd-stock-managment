@@ -1,26 +1,16 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-    LayoutDashboard,
-    Package,
-    BarChart3,
-    History,
-    Settings,
-    LogOut,
-    Menu,
-    X,
-    Sun,
-    Moon,
-    Bell,
-    Search,
-    User,
-    ChevronRight,
-    ShoppingBag
+    LayoutDashboard, Package, BarChart3, History, Settings, LogOut,
+    Menu, X, Sun, Moon, Search, User, ChevronRight, ShoppingBag, Sparkles
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import NotificationPanel from './NotificationPanel';
+import AICopilot from './AICopilot';
 
 const PortalLayout = ({ children, menuItems, userType = 'Seller' }) => {
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+    const [showCopilot, setShowCopilot] = useState(false);
     const { theme, toggleTheme } = useTheme();
     const location = useLocation();
 
@@ -90,17 +80,18 @@ const PortalLayout = ({ children, menuItems, userType = 'Seller' }) => {
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-6">
+                    <div className="flex items-center gap-4">
                         <div className="hidden lg:block text-right">
                             <p className="text-sm font-bold">{userType} Portal</p>
                             <p className="text-xs text-secondary">Active Session</p>
                         </div>
-                        <div className="relative group">
-                            <button className="p-2.5 rounded-2xl bg-white/5 border border-glass hover:bg-white/10 transition-all relative">
-                                <Bell className="w-5 h-5 text-secondary group-hover:text-primary" />
-                                <span className="absolute top-2 right-2 w-2 h-2 bg-accent-primary rounded-full" />
+                        {userType === 'Seller' && (
+                            <button onClick={() => setShowCopilot(c => !c)}
+                                className="p-2.5 rounded-2xl bg-blue-500/10 border border-blue-500/30 hover:bg-blue-500/20 transition-all" title="AI Copilot">
+                                <Sparkles className="w-5 h-5 text-blue-400" />
                             </button>
-                        </div>
+                        )}
+                        {userType === 'Seller' && <NotificationPanel />}
                         <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-accent-primary to-accent-secondary flex items-center justify-center border-2 border-white/10 shadow-lg shadow-blue-500/20">
                             <User className="text-white w-6 h-6" />
                         </div>
@@ -111,10 +102,12 @@ const PortalLayout = ({ children, menuItems, userType = 'Seller' }) => {
                 <div className="flex-1 overflow-y-auto p-8 custom-scrollbar relative">
                     <div className="absolute top-0 right-0 w-96 h-96 bg-accent-primary/5 rounded-full blur-[100px] -z-10" />
                     <div className="absolute bottom-0 left-0 w-96 h-96 bg-accent-secondary/5 rounded-full blur-[100px] -z-10" />
-
                     {children}
                 </div>
             </main>
+
+            {/* AI Copilot */}
+            {showCopilot && <AICopilot onClose={() => setShowCopilot(false)} />}
         </div>
     );
 };

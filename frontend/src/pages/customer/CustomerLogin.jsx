@@ -1,115 +1,90 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { ShoppingBag, Eye, EyeOff, Loader2, Sparkles, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { customerAPI } from '../../services/api';
-import { ShoppingBag, ArrowRight, User, Lock } from 'lucide-react';
 
-const CustomerLogin = () => {
-    const navigate = useNavigate();
+export default function CustomerLogin() {
     const { login } = useAuth();
-    const [formData, setFormData] = useState({ email: '', password: '' });
-    const [error, setError] = useState('');
+    const navigate = useNavigate();
+    const [form, setForm] = useState({ email: '', password: '' });
+    const [showPw, setShowPw] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [err, setErr] = useState('');
+
+    const fillDemo = () => setForm({ email: 'customer@demo.com', password: 'demo1234' });
+    const fillDemo2 = () => setForm({ email: 'customer2@demo.com', password: 'demo1234' });
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        setErr('');
         setLoading(true);
-        setError('');
         try {
-            const res = await customerAPI.login(formData);
-            const { token, user } = res.data || {};
-            
-            if (token && user) {
-                login(token, user.customerId, { ...user, role: 'customer' });
-                console.log('[AUTH] Shopping repository link established. Syncing cart...');
-                navigate('/shop', { replace: true });
-            } else {
-                setError(res.data?.message || 'Identity link failure: Core metadata not received.');
-            }
-        } catch (err) {
-            console.error('Login Error:', err);
-            setError(err.response?.data?.message || 'Invalid credentials or communication link failure');
+            await login(form.email, form.password, 'customer');
+            navigate('/shop');
+        } catch (e) {
+            setErr(e.response?.data?.message || e.message || 'Login failed.');
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.1),transparent_50%)]"></div>
-            <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-emerald-500/5 rounded-full blur-[120px] translate-y-1/2 -translate-x-1/2"></div>
-
-            <div className="w-full max-w-md relative z-10 glass-card p-10 rounded-[2.5rem] border border-white/10 shadow-2xl">
-                <div className="text-center mb-10">
-                    <div className="inline-flex items-center justify-center w-20 h-20 rounded-3xl bg-emerald-500/10 text-emerald-500 mb-6 border border-emerald-500/20 shadow-inner">
-                        <ShoppingBag className="w-10 h-10" />
+        <div className="min-h-screen bg-gray-950 flex items-center justify-center px-4 py-12">
+            <div className="w-full max-w-md">
+                <div className="flex items-center justify-center gap-2.5 mb-10">
+                    <div className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center">
+                        <ShoppingBag className="w-5 h-5 text-white" />
                     </div>
-                    <h2 className="text-4xl font-black text-white uppercase italic tracking-tighter">Welcome Back</h2>
-                    <p className="text-slate-400 text-sm font-medium mt-2 tracking-wide">Syncing with your shopping repository</p>
+                    <span className="font-bold text-xl text-white">StockPilot AI</span>
                 </div>
 
-                {error && (
-                    <div className="mb-8 p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-center text-[10px] font-black uppercase tracking-widest leading-relaxed">
-                        {error}
+                <div className="bg-gray-900 border border-white/10 rounded-2xl p-8">
+                    <div className="mb-6">
+                        <h1 className="text-2xl font-black text-white mb-1">Customer Login</h1>
+                        <p className="text-gray-400 text-sm">Sign in to browse and order products</p>
                     </div>
-                )}
 
-                <form onSubmit={handleSubmit} className="space-y-6">
-                    <div className="space-y-2">
-                        <label className="text-[10px] uppercase font-black tracking-[0.2em] text-slate-500 ml-1 block">Authentication ID</label>
-                        <div className="relative group">
-                            <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-600 group-focus-within:text-emerald-500 transition-colors" />
-                            <input
-                                type="email"
-                                className="w-full bg-slate-900/50 border border-white/5 rounded-2xl px-4 py-4 pl-12 text-white focus:outline-none focus:border-emerald-500/50 focus:bg-slate-900 transition-all"
-                                placeholder="name@example.com"
-                                value={formData.email}
-                                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                required
-                            />
+                    <div className="mb-6 p-4 bg-blue-500/10 border border-blue-500/20 rounded-xl">
+                        <p className="text-xs font-semibold text-blue-400 mb-2 flex items-center gap-1">
+                            <Sparkles className="w-3 h-3" /> Demo accounts — click to fill
+                        </p>
+                        <div className="flex gap-2">
+                            <button type="button" onClick={fillDemo} className="flex-1 py-2 bg-blue-600/20 border border-blue-500/30 rounded-lg text-xs text-blue-300 hover:bg-blue-600/30 transition-all">Arjun Menon</button>
+                            <button type="button" onClick={fillDemo2} className="flex-1 py-2 bg-green-600/20 border border-green-500/30 rounded-lg text-xs text-green-300 hover:bg-green-600/30 transition-all">Kavya Reddy</button>
                         </div>
                     </div>
-                    <div className="space-y-2">
-                        <label className="text-[10px] uppercase font-black tracking-[0.2em] text-slate-500 ml-1 block">Security Key</label>
-                        <div className="relative group">
-                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-600 group-focus-within:text-emerald-500 transition-colors" />
-                            <input
-                                type="password"
-                                className="w-full bg-slate-900/50 border border-white/5 rounded-2xl px-4 py-4 pl-12 text-white focus:outline-none focus:border-emerald-500/50 focus:bg-slate-900 transition-all"
+
+                    <form onSubmit={handleSubmit} className="space-y-4">
+                        <div>
+                            <label className="block text-sm font-medium text-gray-300 mb-1.5">Email</label>
+                            <input type="email" required value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                                placeholder="customer@demo.com"
+                                className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder:text-gray-600 focus:outline-none focus:border-blue-500 transition-all text-sm" />
+                        </div>
+                        <div className="relative">
+                            <label className="block text-sm font-medium text-gray-300 mb-1.5">Password</label>
+                            <input type={showPw ? 'text' : 'password'} required value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
                                 placeholder="••••••••"
-                                value={formData.password}
-                                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                                required
-                            />
+                                className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder:text-gray-600 focus:outline-none focus:border-blue-500 transition-all text-sm pr-11" />
+                            <button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-3 top-9 text-gray-500 hover:text-gray-300">
+                                {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
                         </div>
-                    </div>
+                        {err && <p className="text-red-400 text-sm p-3 bg-red-500/10 border border-red-500/20 rounded-xl">{err}</p>}
+                        <button type="submit" disabled={loading}
+                            className="w-full flex items-center justify-center gap-2 py-3 bg-blue-600 hover:bg-blue-500 rounded-xl font-bold transition-all disabled:opacity-60">
+                            {loading ? <><Loader2 className="w-4 h-4 animate-spin" />Signing in...</> : <>Sign In <ArrowRight className="w-4 h-4" /></>}
+                        </button>
+                    </form>
 
-                    <button
-                        type="submit"
-                        disabled={loading}
-                        className="w-full py-5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black uppercase tracking-[0.25em] rounded-2xl transition-all shadow-xl shadow-emerald-900/20 active:scale-[0.98] flex items-center justify-center gap-3 disabled:opacity-50 mt-10"
-                    >
-                        {loading ? 'Authenticating...' : (
-                            <>
-                                Establish Link <ArrowRight className="w-5 h-5" />
-                            </>
-                        )}
-                    </button>
-                </form>
-
-                <p className="mt-10 text-center text-slate-500 text-xs font-bold tracking-tight flex flex-col gap-4">
-                    <div>
-                        NEW OPERATIVE?{' '}
-                        <Link to="/shop/signup" className="text-emerald-400 uppercase tracking-widest hover:text-emerald-300 transition-colors ml-2">Create Account</Link>
-                    </div>
-                    <div className="pt-4 border-t border-white/5">
-                        <span className="opacity-50">SYSTEM OPERATOR?</span>
-                        <Link to="/admin/login" className="text-blue-400 uppercase tracking-widest hover:text-blue-300 transition-colors ml-2">Secure Perimeter Access</Link>
-                    </div>
-                </p>
+                    <p className="mt-6 text-center text-sm text-gray-500">
+                        New here? <Link to="/shop/signup" className="text-blue-400 hover:text-blue-300 font-semibold">Create account</Link>
+                    </p>
+                    <p className="mt-3 text-center text-xs text-gray-600">
+                        <Link to="/sell/login" className="hover:text-gray-400">Seller Login</Link> · <Link to="/admin/login" className="hover:text-gray-400">Admin Login</Link>
+                    </p>
+                </div>
             </div>
         </div>
     );
-};
-
-export default CustomerLogin;
+}

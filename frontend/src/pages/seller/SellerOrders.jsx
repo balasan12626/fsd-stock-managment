@@ -26,7 +26,7 @@ const menuItems = [
     { path: '/sell/analytics', label: 'Analytics', icon: <Package className="w-5 h-5" /> },
     { path: '/sell/suppliers', label: 'Suppliers', icon: <Package className="w-5 h-5" /> },
     { path: '/sell/automation', label: 'Automation', icon: <Package className="w-5 h-5" /> },
-    { path: '/sell/reports', label: 'Reports', icon: <Package className="w-5 h-5" /> }
+    { path: '/sell/transactions', label: 'Transactions', icon: <Package className="w-5 h-5" /> }
 ];
 
 export default function SellerOrders() {

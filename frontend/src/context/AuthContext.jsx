@@ -1,79 +1,85 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext } from 'react';
+import api from '../services/api';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
     const [token, setToken] = useState(localStorage.getItem('token'));
-    const [userId, setUserId] = useState(localStorage.getItem('userId'));
     const [user, setUser] = useState(() => {
-        const savedUser = localStorage.getItem('user');
-        return savedUser ? JSON.parse(savedUser) : null;
+        try { return JSON.parse(localStorage.getItem('user')); } catch { return null; }
     });
 
-    const login = (newToken, newUserId, userData) => {
-        localStorage.setItem('token', newToken);
-        localStorage.setItem('userId', newUserId);
-        if (userData) {
-            // Ensure userData has a role even if derived from sellerId
-            const finalUser = {
-                ...userData,
-                role: userData.role || (userData.sellerId ? 'seller' : 'customer')
-            };
+    /**
+     * Overloaded login:
+     *   login(email, password, role)         → calls API, stores token+user
+     *   login(token, userId, userData)        → legacy direct store
+     */
+    const login = async (emailOrToken, passwordOrUserId, roleOrUserData) => {
+        // Detect new-style call: (email, password, role)
+        if (typeof roleOrUserData === 'string' && ['seller', 'customer', 'admin', 'superadmin'].includes(roleOrUserData)) {
+            const role = roleOrUserData;
+            const email = emailOrToken;
+            const password = passwordOrUserId;
+
+            let endpoint;
+            if (role === 'seller') endpoint = '/seller/login';
+            else if (role === 'customer') endpoint = '/customer/login';
+            else endpoint = '/admin/login';
+
+            const res = await api.post(endpoint, { email, password });
+            const data = res.data?.data || res.data;
+            const newToken = data.token;
+            const userData = data.seller || data.user || data.admin || {};
+            const finalUser = { ...userData, email, role: userData.role || role };
+
+            localStorage.setItem('token', newToken);
             localStorage.setItem('user', JSON.stringify(finalUser));
+            setToken(newToken);
             setUser(finalUser);
+            return finalUser;
         }
+
+        // Legacy: login(token, userId, userData)
+        const newToken = emailOrToken;
+        const userData = roleOrUserData;
+        const finalUser = { ...userData, role: userData?.role || (userData?.sellerId ? 'seller' : userData?.adminId ? 'admin' : 'customer') };
+        localStorage.setItem('token', newToken);
+        if (emailOrToken) localStorage.setItem('userId', passwordOrUserId);
+        if (userData) localStorage.setItem('user', JSON.stringify(finalUser));
         setToken(newToken);
-        setUserId(newUserId);
+        setUser(finalUser);
+        return finalUser;
     };
 
     const logout = () => {
-        localStorage.removeItem('token');
-        localStorage.removeItem('userId');
-        localStorage.removeItem('user');
-        localStorage.removeItem('sellerId'); // Cleanup legacy
-        localStorage.removeItem('seller');   // Cleanup legacy
+        ['token', 'userId', 'user', 'sellerId', 'seller'].forEach(k => localStorage.removeItem(k));
         setToken(null);
-        setUserId(null);
         setUser(null);
     };
 
-    const isAuthenticated = () => !!token || !!localStorage.getItem('token');
+    const isAuthenticated = () => !!(token || localStorage.getItem('token'));
 
     const getRole = () => {
         if (user?.role) return user.role;
-        const savedUser = localStorage.getItem('user');
-        if (savedUser) {
-            try {
-                const parsed = JSON.parse(savedUser);
-                if (parsed.role) return parsed.role;
-                // Heuristic fallback if role is missing but ID is present
-                if (parsed.sellerId) return 'seller';
-                if (parsed.adminId) return 'admin';
-                if (parsed.customerId) return 'customer';
-            } catch (e) {
-                return null;
-            }
-        }
-        return null;
+        try {
+            const u = JSON.parse(localStorage.getItem('user') || '{}');
+            return u.role || (u.sellerId ? 'seller' : u.adminId ? 'admin' : u.customerId ? 'customer' : null);
+        } catch { return null; }
     };
-    
-    // Explicitly check for portals
+
     const isAdmin = () => ['admin', 'superadmin'].includes(getRole());
     const isSeller = () => getRole() === 'seller';
     const isCustomer = () => getRole() === 'customer';
 
     return (
-        <AuthContext.Provider value={{ token, userId, user, login, logout, isAuthenticated, getRole, isAdmin, isSeller, isCustomer }}>
+        <AuthContext.Provider value={{ token, user, login, logout, isAuthenticated, getRole, isAdmin, isSeller, isCustomer }}>
             {children}
         </AuthContext.Provider>
     );
 };
 
 export const useAuth = () => {
-    const context = useContext(AuthContext);
-    if (!context) {
-        throw new Error('useAuth must be used within AuthProvider');
-    }
-    return context;
+    const ctx = useContext(AuthContext);
+    if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+    return ctx;
 };
-

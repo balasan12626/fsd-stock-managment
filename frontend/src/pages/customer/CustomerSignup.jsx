@@ -1,147 +1,81 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { customerAPI } from '../../services/api';
+import { Link, useNavigate } from 'react-router-dom';
+import { ShoppingBag, Eye, EyeOff, Loader2, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { UserPlus, ArrowRight, User, Mail, Lock } from 'lucide-react';
+import api from '../../services/api';
 
-const CustomerSignup = () => {
-    const navigate = useNavigate();
+export default function CustomerSignup() {
     const { login } = useAuth();
-    const [formData, setFormData] = useState({ name: '', email: '', password: '' });
-    const [error, setError] = useState('');
+    const navigate = useNavigate();
+    const [form, setForm] = useState({ name: '', email: '', password: '' });
+    const [showPw, setShowPw] = useState(false);
     const [loading, setLoading] = useState(false);
-
-    const validatePassword = (password) => {
-        const minLength = 8;
-        const hasUpperCase = /[A-Z]/.test(password);
-        const hasNumber = /[0-9]/.test(password);
-        const hasSpecialChar = /[!@#$%^&*(),.?":{}|<>]/.test(password);
-
-        if (password.length < minLength) return 'Password must be at least 8 characters long.';
-        if (!hasUpperCase) return 'Password must contain at least one uppercase letter.';
-        if (!hasNumber) return 'Password must contain at least one number.';
-        if (!hasSpecialChar) return 'Password must contain at least one special character.';
-        return null;
-    };
+    const [err, setErr] = useState('');
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        setErr('');
         setLoading(true);
-        setError('');
-
-        // BUG FIX #8: Password Complexity Validation
-        const pwdError = validatePassword(formData.password);
-        if (pwdError) {
-            setError(pwdError);
-            setLoading(false);
-            return;
-        }
-
         try {
-            console.log('Attempting signup with:', { ...formData, password: '***' });
-            const res = await customerAPI.register(formData);
-            console.log('Signup success:', res.data);
-
-            // Success! Store token and redirect
-            if (res.data.success) {
-                login(res.data.token, res.data.user.customerId, { ...res.data.user, role: 'customer' });
-                navigate('/shop');
-            } else {
-                setError(res.data.message || 'Registration failed: Server rejected credentials');
-            }
-        } catch (err) {
-            console.error('Signup Error:', err);
-            const msg = err.response?.data?.message || err.response?.data?.error || 'CRITICAL LINK FAILURE: Authentication cluster unreachable';
-            setError(msg);
+            const res = await api.post('/customer/register', form);
+            const data = res.data?.data || res.data;
+            await login(form.email, form.password, 'customer');
+            navigate('/shop');
+        } catch (e) {
+            setErr(e.response?.data?.message || e.message || 'Registration failed.');
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_left,rgba(16,185,129,0.1),transparent_50%)]"></div>
-            <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-emerald-500/5 rounded-full blur-[120px] -translate-y-1/2 translate-x-1/2"></div>
-
-            <div className="w-full max-w-md relative z-10 glass-card p-10 rounded-[2.5rem] border border-white/10 shadow-2xl">
-                <div className="text-center mb-10">
-                    <div className="inline-flex items-center justify-center w-20 h-20 rounded-3xl bg-emerald-500/10 text-emerald-500 mb-6 border border-emerald-500/20 shadow-inner">
-                        <UserPlus className="w-10 h-10" />
+        <div className="min-h-screen bg-gray-950 flex items-center justify-center px-4 py-12">
+            <div className="w-full max-w-md">
+                <div className="flex items-center justify-center gap-2.5 mb-10">
+                    <div className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center">
+                        <ShoppingBag className="w-5 h-5 text-white" />
                     </div>
-                    <h2 className="text-4xl font-black text-white uppercase italic tracking-tighter">Join TechVibe</h2>
-                    <p className="text-slate-400 text-sm font-medium mt-2 tracking-wide">Enter the future of hardware acquisition</p>
+                    <span className="font-bold text-xl text-white">StockPilot AI</span>
                 </div>
 
-                {error && (
-                    <div className="mb-8 p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-center text-[10px] font-black uppercase tracking-widest leading-relaxed">
-                        {error}
-                    </div>
-                )}
-
-                <form onSubmit={handleSubmit} className="space-y-5">
-                    <div className="space-y-2">
-                        <label className="text-[10px] uppercase font-black tracking-[0.2em] text-slate-500 ml-1 block">Legal Identity</label>
-                        <div className="relative group">
-                            <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-600 group-focus-within:text-emerald-500 transition-colors" />
-                            <input
-                                type="text"
-                                className="w-full bg-slate-900/50 border border-white/5 rounded-2xl px-4 py-4 pl-12 text-white focus:outline-none focus:border-emerald-500/50 focus:bg-slate-900 transition-all"
-                                placeholder="Full Name"
-                                value={formData.name}
-                                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                required
-                            />
-                        </div>
-                    </div>
-                    <div className="space-y-2">
-                        <label className="text-[10px] uppercase font-black tracking-[0.2em] text-slate-500 ml-1 block">Communication Link</label>
-                        <div className="relative group">
-                            <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-600 group-focus-within:text-emerald-500 transition-colors" />
-                            <input
-                                type="email"
-                                className="w-full bg-slate-900/50 border border-white/5 rounded-2xl px-4 py-4 pl-12 text-white focus:outline-none focus:border-emerald-500/50 focus:bg-slate-900 transition-all"
-                                placeholder="Email Address"
-                                value={formData.email}
-                                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                required
-                            />
-                        </div>
-                    </div>
-                    <div className="space-y-2">
-                        <label className="text-[10px] uppercase font-black tracking-[0.2em] text-slate-500 ml-1 block">Security Key</label>
-                        <div className="relative group">
-                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-600 group-focus-within:text-emerald-500 transition-colors" />
-                            <input
-                                type="password"
-                                className="w-full bg-slate-900/50 border border-white/5 rounded-2xl px-4 py-4 pl-12 text-white focus:outline-none focus:border-emerald-500/50 focus:bg-slate-900 transition-all"
-                                placeholder="Password"
-                                value={formData.password}
-                                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                                required
-                            />
-                        </div>
+                <div className="bg-gray-900 border border-white/10 rounded-2xl p-8">
+                    <div className="mb-6">
+                        <h1 className="text-2xl font-black text-white mb-1">Create Account</h1>
+                        <p className="text-gray-400 text-sm">Join to browse and order products</p>
                     </div>
 
-                    <button
-                        type="submit"
-                        disabled={loading}
-                        className="w-full py-5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black uppercase tracking-[0.25em] rounded-2xl transition-all shadow-xl shadow-emerald-900/20 active:scale-[0.98] flex items-center justify-center gap-3 disabled:opacity-50 mt-10"
-                    >
-                        {loading ? 'Initializing...' : (
-                            <>
-                                Initialize Account <ArrowRight className="w-5 h-5" />
-                            </>
-                        )}
-                    </button>
-                </form>
+                    <form onSubmit={handleSubmit} className="space-y-4">
+                        {[['name', 'Full Name', 'text', 'Arjun Menon'], ['email', 'Email', 'email', 'you@example.com']].map(([field, label, type, ph]) => (
+                            <div key={field}>
+                                <label className="block text-sm font-medium text-gray-300 mb-1.5">{label}</label>
+                                <input type={type} required value={form[field]} onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))}
+                                    placeholder={ph}
+                                    className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder:text-gray-600 focus:outline-none focus:border-blue-500 transition-all text-sm" />
+                            </div>
+                        ))}
+                        <div>
+                            <label className="block text-sm font-medium text-gray-300 mb-1.5">Password</label>
+                            <div className="relative">
+                                <input type={showPw ? 'text' : 'password'} required value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+                                    placeholder="Create a strong password" minLength={6}
+                                    className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder:text-gray-600 focus:outline-none focus:border-blue-500 transition-all text-sm pr-11" />
+                                <button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300">
+                                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                </button>
+                            </div>
+                        </div>
+                        {err && <p className="text-red-400 text-sm p-3 bg-red-500/10 border border-red-500/20 rounded-xl">{err}</p>}
+                        <button type="submit" disabled={loading}
+                            className="w-full flex items-center justify-center gap-2 py-3 bg-blue-600 hover:bg-blue-500 rounded-xl font-bold transition-all disabled:opacity-60">
+                            {loading ? <><Loader2 className="w-4 h-4 animate-spin" />Creating account...</> : <>Create Account <ArrowRight className="w-4 h-4" /></>}
+                        </button>
+                    </form>
 
-                <p className="mt-10 text-center text-slate-500 text-xs font-bold tracking-tight">
-                    EXISTING USER?{' '}
-                    <Link to="/shop/login" className="text-emerald-400 uppercase tracking-widest hover:text-emerald-300 transition-colors ml-2">Sign In</Link>
-                </p>
+                    <p className="mt-6 text-center text-sm text-gray-500">
+                        Already have an account? <Link to="/shop/login" className="text-blue-400 hover:text-blue-300 font-semibold">Sign in</Link>
+                    </p>
+                </div>
             </div>
         </div>
     );
-};
-
-export default CustomerSignup;
+}

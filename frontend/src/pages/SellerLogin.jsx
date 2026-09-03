@@ -1,145 +1,166 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { sellerAPI } from '../services/api';
+import { Link, useNavigate } from 'react-router-dom';
+import { Package, Eye, EyeOff, Loader2, Sparkles, ArrowRight, ShieldCheck, BarChart2, Zap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Mail, Lock, Monitor } from 'lucide-react';
-import ThemeToggle from '../components/ThemeToggle';
 
-const SellerLogin = () => {
-    const navigate = useNavigate();
+export default function SellerLogin() {
     const { login } = useAuth();
-    const [formData, setFormData] = useState({ email: '', password: '' });
-    const [error, setError] = useState('');
+    const navigate = useNavigate();
+    const [form, setForm] = useState({ email: '', password: '' });
+    const [showPw, setShowPw] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [err, setErr] = useState('');
 
-    const handleChange = (e) => {
-        setFormData({ ...formData, [e.target.name]: e.target.value });
-    };
+    const fillDemo = () => setForm({ email: 'seller@demo.com', password: 'demo1234' });
+    const fill2 = () => setForm({ email: 'seller2@demo.com', password: 'demo1234' });
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        setError('');
+        setErr('');
         setLoading(true);
-
         try {
-            const response = await sellerAPI.login(formData);
-            const { token, seller } = response.data || {};
-            
-            if (token && seller) {
-                login(token, (seller.sellerId || seller.email), seller);
-                console.log('[AUTH] Login matrix stable. Initiating state synchronization...');
-                navigate('/sell/dashboard', { replace: true });
-            } else {
-                throw new Error('Communication link failure: Identity metadata missing.');
-            }
-        } catch (err) {
-            setError(err.response?.data?.message || 'Login failed');
+            await login(form.email, form.password, 'seller');
+            navigate('/sell/dashboard');
+        } catch (e) {
+            setErr(e.response?.data?.message || e.message || 'Login failed. Check your credentials.');
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden font-['Inter']" style={{ background: 'linear-gradient(135deg, var(--bg-gradient-start), var(--bg-gradient-mid), var(--bg-gradient-end))' }}>
-            {/* Theme Toggle - Fixed Position */}
-            <div className="fixed top-6 right-6 z-50">
-                <ThemeToggle />
-            </div>
-
-            {/* Ambient Background Glows */}
-            <div className="absolute inset-0">
-                <div className="absolute top-[-10%] left-[-10%] w-[60%] h-[60%] rounded-full blur-[120px] animate-pulse-slow" style={{ background: 'radial-gradient(circle, var(--accent-primary) 0%, transparent 70%)', opacity: 0.15 }}></div>
-                <div className="absolute bottom-[-10%] right-[-10%] w-[60%] h-[60%] rounded-full blur-[120px] animate-pulse-slow" style={{ background: 'radial-gradient(circle, var(--accent-secondary) 0%, transparent 70%)', opacity: 0.15 }}></div>
-            </div>
-
-            <div className="relative w-full max-w-[440px] glass-card rounded-[40px] p-10 animate-slide-up">
-                {/* Glow Overlay */}
-                <div className="absolute -top-[2px] -left-[2px] -right-[2px] h-[100px] rounded-t-[40px] pointer-events-none" style={{ background: 'linear-gradient(to bottom, var(--input-focus-glow), transparent)' }}></div>
-
-                <div className="text-center mb-10">
-                    <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-6" style={{ background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))', boxShadow: '0 0 20px var(--input-focus-glow)' }}>
-                        <Monitor className="w-8 h-8" style={{ color: 'white' }} />
-                    </div>
-                    <h1 className="text-[32px] font-bold tracking-tight mb-2" style={{ color: 'var(--text-primary)' }}>
-                        Welcome Back
-                    </h1>
-                    <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Access your seller dashboard</p>
+        <div className="min-h-screen bg-gray-950 flex">
+            {/* Left panel */}
+            <div className="hidden lg:flex lg:w-1/2 xl:w-3/5 bg-gradient-to-br from-gray-900 to-gray-950 border-r border-white/5 flex-col justify-between p-12 relative overflow-hidden">
+                <div className="absolute inset-0 pointer-events-none">
+                    <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[500px] h-[500px] bg-blue-600/8 rounded-full blur-[100px]" />
+                    <div className="absolute inset-0" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.03) 1px, transparent 0)', backgroundSize: '40px 40px' }} />
                 </div>
 
-                {error && (
-                    <div className="px-4 py-3 rounded-xl mb-6 text-sm backdrop-blur-sm" style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.5)', color: '#fca5a5' }}>
-                        {error}
-                    </div>
-                )}
+                <div className="relative">
+                    <Link to="/" className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/30">
+                            <Package className="w-5 h-5 text-white" />
+                        </div>
+                        <span className="font-bold text-xl text-white">StockPilot <span className="text-blue-400">AI</span></span>
+                    </Link>
+                </div>
 
-                <form onSubmit={handleSubmit} className="space-y-6">
-                    <div className="space-y-2">
-                        <label className="block text-xs font-semibold uppercase tracking-wider ml-1" style={{ color: 'var(--text-secondary)' }}>
-                            Email
-                        </label>
-                        <div className="relative group">
-                            <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 transition-colors" style={{ color: 'var(--text-muted)' }} />
+                <div className="relative flex-1 flex flex-col justify-center py-16">
+                    <div className="max-w-md">
+                        <h2 className="text-5xl font-black text-white leading-tight mb-6">
+                            Your AI-powered<br />
+                            <span className="bg-gradient-to-r from-blue-400 to-cyan-400 bg-clip-text text-transparent">inventory command</span><br />
+                            center awaits.
+                        </h2>
+                        <p className="text-gray-400 text-lg leading-relaxed mb-10">
+                            Manage products, track orders, forecast demand, and automate your entire business workflow — all in one beautiful dashboard.
+                        </p>
+
+                        <div className="space-y-4">
+                            {[
+                                { icon: <BarChart2 className="w-4 h-4 text-blue-400" />, text: 'Real-time analytics from actual order data' },
+                                { icon: <Sparkles className="w-4 h-4 text-purple-400" />, text: 'AI demand forecasting & business copilot' },
+                                { icon: <Zap className="w-4 h-4 text-yellow-400" />, text: 'Automated emails, alerts, and reorder recommendations' },
+                            ].map(({ icon, text }) => (
+                                <div key={text} className="flex items-center gap-3">
+                                    <div className="w-8 h-8 bg-white/5 border border-white/10 rounded-lg flex items-center justify-center flex-shrink-0">{icon}</div>
+                                    <span className="text-gray-400 text-sm">{text}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+
+                <div className="relative">
+                    <p className="text-gray-600 text-sm">© 2026 StockPilot AI · Full-stack AI Commerce Platform</p>
+                </div>
+            </div>
+
+            {/* Right panel — Login form */}
+            <div className="w-full lg:w-1/2 xl:w-2/5 flex flex-col items-center justify-center px-6 py-12">
+                <div className="w-full max-w-md">
+                    {/* Mobile logo */}
+                    <div className="flex items-center gap-2.5 mb-10 lg:hidden">
+                        <div className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center">
+                            <Package className="w-5 h-5 text-white" />
+                        </div>
+                        <span className="font-bold text-xl">StockPilot AI</span>
+                    </div>
+
+                    <div className="mb-8">
+                        <h1 className="text-3xl font-black text-white mb-2">Welcome back</h1>
+                        <p className="text-gray-400">Sign in to your seller account</p>
+                    </div>
+
+                    {/* Demo badges */}
+                    <div className="mb-6 p-4 bg-blue-500/10 border border-blue-500/20 rounded-2xl">
+                        <p className="text-xs font-semibold text-blue-400 mb-3 flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            Demo Credentials — Click to auto-fill
+                        </p>
+                        <div className="flex gap-2">
+                            <button type="button" onClick={fillDemo}
+                                className="flex-1 py-2 px-3 bg-blue-600/20 border border-blue-500/30 rounded-xl text-xs font-semibold text-blue-300 hover:bg-blue-600/30 transition-all text-left">
+                                <div className="font-bold">TechVault Electronics</div>
+                                <div className="opacity-70 mt-0.5">seller@demo.com</div>
+                            </button>
+                            <button type="button" onClick={fill2}
+                                className="flex-1 py-2 px-3 bg-green-600/20 border border-green-500/30 rounded-xl text-xs font-semibold text-green-300 hover:bg-green-600/30 transition-all text-left">
+                                <div className="font-bold">FreshMart Groceries</div>
+                                <div className="opacity-70 mt-0.5">seller2@demo.com</div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <form onSubmit={handleSubmit} className="space-y-5">
+                        <div>
+                            <label className="block text-sm font-medium text-gray-300 mb-2">Email Address</label>
                             <input
-                                type="email"
-                                name="email"
-                                value={formData.email}
-                                onChange={handleChange}
-                                required
-                                className="w-full pl-12 pr-4 py-3.5 login-input rounded-2xl focus:outline-none"
-                                placeholder="your@email.com"
+                                type="email" required value={form.email}
+                                onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                                placeholder="seller@demo.com"
+                                className="w-full px-4 py-3.5 bg-white/5 border border-white/10 rounded-xl text-white placeholder:text-gray-600 focus:outline-none focus:border-blue-500 focus:bg-blue-500/5 transition-all text-sm"
                             />
                         </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-gray-300 mb-2">Password</label>
+                            <div className="relative">
+                                <input
+                                    type={showPw ? 'text' : 'password'} required value={form.password}
+                                    onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+                                    placeholder="••••••••"
+                                    className="w-full px-4 py-3.5 bg-white/5 border border-white/10 rounded-xl text-white placeholder:text-gray-600 focus:outline-none focus:border-blue-500 focus:bg-blue-500/5 transition-all text-sm pr-12"
+                                />
+                                <button type="button" onClick={() => setShowPw(v => !v)}
+                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors">
+                                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                </button>
+                            </div>
+                        </div>
+
+                        {err && (
+                            <div className="p-3.5 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm">{err}</div>
+                        )}
+
+                        <button type="submit" disabled={loading}
+                            className="w-full flex items-center justify-center gap-2.5 py-3.5 bg-blue-600 hover:bg-blue-500 rounded-xl font-bold text-base transition-all disabled:opacity-60 shadow-lg shadow-blue-500/20 hover:shadow-blue-500/30 hover:-translate-y-0.5">
+                            {loading ? <><Loader2 className="w-5 h-5 animate-spin" /> Signing in...</> : <>Sign In <ArrowRight className="w-4 h-4" /></>}
+                        </button>
+                    </form>
+
+                    <div className="mt-8 text-center text-sm text-gray-500">
+                        New seller?{' '}
+                        <Link to="/sell/register" className="text-blue-400 hover:text-blue-300 font-semibold transition-colors">Create account</Link>
                     </div>
 
-                    <div className="space-y-2">
-                        <label className="block text-xs font-semibold uppercase tracking-wider ml-1" style={{ color: 'var(--text-secondary)' }}>
-                            Password
-                        </label>
-                        <div className="relative group">
-                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 transition-colors" style={{ color: 'var(--text-muted)' }} />
-                            <input
-                                type="password"
-                                name="password"
-                                value={formData.password}
-                                onChange={handleChange}
-                                required
-                                className="w-full pl-12 pr-4 py-3.5 login-input rounded-2xl focus:outline-none"
-                                placeholder="Enter your password"
-                            />
-                        </div>
+                    <div className="mt-8 pt-8 border-t border-white/5 flex items-center justify-center gap-6 text-xs text-gray-600">
+                        <Link to="/shop/login" className="hover:text-gray-400 transition-colors">Customer Login</Link>
+                        <Link to="/admin/login" className="hover:text-gray-400 transition-colors">Admin Login</Link>
                     </div>
-
-                    <button
-                        type="submit"
-                        disabled={loading}
-                        className="w-full relative group mt-4 overflow-hidden rounded-2xl transition-all duration-300 active:scale-[0.98] shadow-lg shadow-blue-500/20 hover:shadow-blue-500/40"
-                    >
-                        {/* BUG FIX #5: Improved button contrast and visibility */}
-                        <div className="absolute inset-0 transition-all duration-300 bg-gradient-to-r from-blue-600 to-indigo-600 group-hover:from-blue-500 group-hover:to-indigo-500"></div>
-                        <div className="relative py-4 text-white font-black text-lg tracking-wider flex items-center justify-center">
-                            {loading ? (
-                                <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                            ) : (
-                                'Sign In'
-                            )}
-                        </div>
-                    </button>
-                </form>
-
-                <p className="mt-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                    Don't have an account?{' '}
-                    <button
-                        onClick={() => navigate('/sell/register')}
-                        className="font-semibold transition-colors decoration-blue-400/30 hover:underline underline-offset-4"
-                        style={{ color: 'var(--accent-primary)' }}
-                    >
-                        Register here
-                    </button>
-                </p>
+                </div>
             </div>
         </div>
     );
-};
-
-export default SellerLogin;
-
+}
